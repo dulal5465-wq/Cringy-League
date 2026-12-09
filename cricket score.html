@@ -1,0 +1,488 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SUBHO BIKE DRIVING 3D</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#111;font-family:Arial;color:white}
+#hud{position:absolute;inset:0;pointer-events:none}
+.top{
+ position:absolute;top:12px;left:12px;
+ background:#101820dd;padding:12px 18px;
+ border:1px solid #00eaff;border-radius:12px;
+}
+.top h2{margin:0;color:#00eaff;font-size:19px}
+#speed{
+ position:absolute;right:15px;top:15px;
+ background:#101820dd;border:2px solid #00eaff;
+ border-radius:50%;width:105px;height:105px;
+ display:grid;place-content:center;text-align:center;
+}
+#speed strong{font-size:30px;color:#00eaff}
+#speed small{font-size:11px}
+#message{
+ position:absolute;top:90px;width:100%;text-align:center;
+ color:#fff;font-size:14px;text-shadow:0 2px 5px black
+}
+#garage{
+ position:absolute;top:130px;left:12px;
+ pointer-events:auto;background:#101820e8;
+ padding:10px;border-radius:12px;
+}
+#garage button{
+ display:block;margin:5px 0;padding:8px 12px;
+ width:130px;background:#00bcd4;color:#001319;
+ border:0;border-radius:7px;font-weight:bold;
+}
+#controls{
+ position:absolute;bottom:20px;left:0;right:0;
+ display:flex;justify-content:space-between;
+ padding:0 20px;pointer-events:auto;
+}
+.pad{display:flex;gap:10px;align-items:end}
+.control{
+ width:62px;height:62px;border-radius:16px;
+ background:#152c39dd;color:white;
+ border:2px solid #00eaff;font-size:24px;
+ touch-action:none;user-select:none;
+}
+.control:active{background:#00aabb}
+#gas{height:85px;background:#087e4b}
+#brake{height:75px;background:#a32b2b}
+#help{
+ position:absolute;bottom:5px;left:50%;
+ transform:translateX(-50%);
+ font-size:11px;color:#ddd;white-space:nowrap;
+}
+#start{
+ position:absolute;inset:0;background:#07131e;
+ display:grid;place-content:center;text-align:center;
+ z-index:5;
+}
+#start h1{color:#00eaff;font-size:32px}
+#start button{
+ padding:15px 35px;font-size:20px;
+ background:#00d9ef;border:0;border-radius:12px;
+ font-weight:bold;
+}
+</style>
+</head>
+<body>
+
+<div id="start">
+ <h1>🏍 SUBHO BIKE DRIVING 3D</h1>
+ <p>OPEN WORLD BIKE SIMULATOR</p>
+ <button onclick="startGame()">START GAME</button>
+</div>
+
+<div id="hud">
+ <div class="top">
+  <h2>SUBHO BIKE 3D</h2>
+  <small>OPEN WORLD • FREE RIDE</small>
+ </div>
+ <div id="speed">
+  <strong id="speedNum">0</strong>
+  <small>KM/H</small>
+ </div>
+ <div id="message">WELCOME TO SUBHO CITY</div>
+
+ <div id="garage">
+  <b>🏍 BIKE GARAGE</b>
+  <button onclick="changeBike(0)">SPORTS BIKE</button>
+  <button onclick="changeBike(1)">RED SUPERBIKE</button>
+  <button onclick="changeBike(2)">POLICE BIKE</button>
+  <button onclick="changeBike(3)">GOLD BIKE</button>
+ </div>
+
+ <div id="controls">
+  <div class="pad">
+   <button class="control" id="left">◀</button>
+   <button class="control" id="right">▶</button>
+  </div>
+  <div class="pad">
+   <button class="control" id="brake">▼</button>
+   <button class="control" id="gas">▲</button>
+  </div>
+ </div>
+ <div id="help">WASD / ARROW KEYS • SPACE = BRAKE • C = CAMERA</div>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+let scene,camera,renderer,clock;
+let bike,bikeWheels=[];
+let speed=0,steer=0,heading=0;
+let gas=false,brake=false,left=false,right=false;
+let cameraMode=0,started=false;
+let maxSpeed=65;
+const buildings=[];
+const traffic=[];
+const bikeColors=[0xeeeeee,0xff2222,0x222222,0xffcc00];
+
+scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,80,260);
+
+camera=new THREE.PerspectiveCamera(
+ 65,innerWidth/innerHeight,0.1,500
+);
+renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+clock=new THREE.Clock();
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x526070,2));
+
+const sun=new THREE.DirectionalLight(0xffffff,2.3);
+sun.position.set(-50,100,50);
+sun.castShadow=true;
+scene.add(sun);
+
+function mat(color,roughness=0.7){
+ return new THREE.MeshStandardMaterial({color,roughness});
+}
+
+function cube(x,y,z,sx,sy,sz,color){
+ const m=new THREE.Mesh(
+  new THREE.BoxGeometry(sx,sy,sz),mat(color)
+ );
+ m.position.set(x,y,z);
+ m.castShadow=true;
+ m.receiveShadow=true;
+ scene.add(m);
+ return m;
+}
+
+// Ground
+const ground=new THREE.Mesh(
+ new THREE.PlaneGeometry(600,600),
+ mat(0x49834b)
+);
+ground.rotation.x=-Math.PI/2;
+ground.position.y=-0.15;
+ground.receiveShadow=true;
+scene.add(ground);
+
+// Roads
+function road(x,z,w,d){
+ const r=new THREE.Mesh(
+  new THREE.BoxGeometry(w,0.12,d),
+  mat(0x292d32)
+ );
+ r.position.set(x,0,z);
+ scene.add(r);
+}
+road(0,0,600,22);
+road(0,0,22,600);
+for(let i=-250;i<=250;i+=50){
+ road(i,0,8,600);
+ road(0,i,600,8);
+}
+
+// Road markings
+for(let i=-280;i<280;i+=12){
+ cube(i,0.08,0,5,0.025,0.25,0xf5e6a0);
+ cube(0,0.08,i,0.25,0.025,5,0xf5e6a0);
+}
+
+// City buildings
+for(let x=-260;x<=260;x+=25){
+ for(let z=-260;z<=260;z+=25){
+  if(Math.abs(x%50)<10 || Math.abs(z%50)<10)continue;
+  if(Math.abs(x)<20 || Math.abs(z)<20)continue;
+  const h=8+Math.random()*35;
+  const w=10+Math.random()*7;
+  const d=10+Math.random()*7;
+  const colors=[0xb6c4d1,0x9eaaa9,0xe0c4a1,
+  0x777e90,0xc2a9a0,0xa6b5bc];
+  const b=cube(x,h/2,z,w,h,d,
+   colors[Math.floor(Math.random()*colors.length)]);
+  buildings.push(b);
+  // Windows
+  for(let y=3;y<h-2;y+=4){
+   for(let xx=-w/2+2;xx<w/2-1;xx+=3){
+    const win=cube(x+xx,y,z-d/2-0.06,
+      1.3,1.7,0.08,0x9eeaff);
+    win.material.emissive=new THREE.Color(0x183344);
+   }
+  }
+ }
+}
+
+// Trees
+function tree(x,z){
+ const trunk=cube(x,1.5,z,1,3,1,0x79502a);
+ const leaves=new THREE.Mesh(
+  new THREE.SphereGeometry(3,8,8),mat(0x207b38)
+ );
+ leaves.position.set(x,4,z);
+ scene.add(leaves);
+}
+for(let i=-250;i<250;i+=25){
+ tree(i,16);tree(i,-16);
+}
+
+// Bike
+function makeBike(color){
+ const group=new THREE.Group();
+ bikeWheels=[];
+
+ const bodymat=mat(color,0.3);
+ const black=mat(0x15191c,0.35);
+ const metal=mat(0x9caab2,0.3);
+
+ function part(geo,material,x,y,z){
+  const o=new THREE.Mesh(geo,material);
+  o.position.set(x,y,z);
+  o.castShadow=true;
+  group.add(o);
+  return o;
+ }
+
+ // Wheels
+ for(const z of [-1.15,1.15]){
+  const wheel=part(
+   new THREE.CylinderGeometry(0.48,0.48,0.22,24),
+   black,0,0.52,z
+  );
+  wheel.rotation.z=Math.PI/2;
+  bikeWheels.push(wheel);
+
+  part(new THREE.TorusGeometry(0.35,0.035,8,24),
+   metal,0,0.52,z).rotation.y=Math.PI/2;
+  part(new THREE.CylinderGeometry(0.12,0.12,0.26,16),
+   metal,0,0.52,z).rotation.z=Math.PI/2;
+ }
+
+ // Frame
+ part(new THREE.BoxGeometry(0.25,0.28,1.7),
+  metal,0,1.05,0);
+
+ // Engine
+ part(new THREE.BoxGeometry(0.72,0.7,0.65),
+  black,0,0.95,0.1);
+
+ // Fuel tank
+ const tank=part(new THREE.SphereGeometry(0.53,16,12),
+  bodymat,0,1.5,-0.3);
+ tank.scale.set(0.75,0.65,1.15);
+
+ // Seat
+ part(new THREE.BoxGeometry(0.65,0.18,0.8),
+  black,0,1.55,0.6);
+
+ // Front light
+ part(new THREE.SphereGeometry(0.23,16,12),
+  mat(0xffffdd),0,1.6,-1.1);
+
+ // Front forks
+ for(const x of [-0.16,0.16]){
+  const fork=part(new THREE.CylinderGeometry(0.055,0.055,1.25),
+   metal,x,1.05,-1.15);
+  fork.rotation.x=-0.15;
+ }
+
+ // Handlebar
+ const handle=part(new THREE.BoxGeometry(1,0.09,0.12),
+  metal,0,1.85,-1.05);
+
+ // Mirrors
+ for(const x of [-0.48,0.48]){
+  const mirror=part(new THREE.CylinderGeometry(0.035,0.035,0.4),
+   metal,x,1.95,-1.05);
+  mirror.rotation.z=0.4;
+  part(new THREE.SphereGeometry(0.13,12,10),
+   black,x*1.2,2.12,-1.05);
+ }
+
+ // Exhaust
+ const exhaust=part(new THREE.CylinderGeometry(0.09,0.13,0.9),
+  metal,0.42,0.85,0.65);
+ exhaust.rotation.x=Math.PI/2;
+
+ // Rider helmet
+ const rider=part(new THREE.SphereGeometry(0.3,16,12),
+  mat(0x171b27),0,2.2,0.15);
+
+ // Rider body
+ part(new THREE.BoxGeometry(0.65,0.7,0.38),
+  mat(0x263d65),0,1.85,0.25);
+
+ return group;
+}
+
+bike=makeBike(bikeColors[0]);
+scene.add(bike);
+bike.position.set(0,0,0);
+
+// Traffic cars
+function makeCar(x,z,color){
+ const g=new THREE.Group();
+ const base=new THREE.Mesh(
+  new THREE.BoxGeometry(2,1,4),mat(color)
+ );
+ base.position.y=0.8;
+ g.add(base);
+ const top=new THREE.Mesh(
+  new THREE.BoxGeometry(1.7,0.8,2),mat(0x8ac9df)
+ );
+ top.position.set(0,1.6,0);
+ g.add(top);
+ g.position.set(x,0,z);
+ scene.add(g);
+ return g;
+}
+for(let i=0;i<12;i++){
+ const car=makeCar(
+  (Math.random()<0.5?-1:1)*7,
+  (Math.random()-0.5)*450,
+  [0xff3333,0xffffff,0x222222,0xffcc00][i%4]
+ );
+ traffic.push(car);
+}
+
+// Bike switching
+window.changeBike=function(index){
+ const pos=bike.position.clone();
+ const rot=bike.rotation.y;
+ scene.remove(bike);
+ bike=makeBike(bikeColors[index]);
+ scene.add(bike);
+ bike.position.copy(pos);
+ bike.rotation.y=rot;
+ document.getElementById('message').innerText=
+ ['SPORTS BIKE SELECTED','SUPERBIKE SELECTED',
+ 'POLICE BIKE SELECTED','GOLD BIKE SELECTED'][index];
+};
+
+// Input controls
+function bindButton(id,down,up){
+ const el=document.getElementById(id);
+ el.addEventListener('pointerdown',e=>{
+  e.preventDefault();down();
+ });
+ el.addEventListener('pointerup',up);
+ el.addEventListener('pointerleave',up);
+ el.addEventListener('pointercancel',up);
+}
+bindButton('gas',()=>gas=true,()=>gas=false);
+bindButton('brake',()=>brake=true,()=>brake=false);
+bindButton('left',()=>left=true,()=>left=false);
+bindButton('right',()=>right=true,()=>right=false);
+
+window.addEventListener('keydown',e=>{
+ if(e.key==='w'||e.key==='ArrowUp')gas=true;
+ if(e.key==='s'||e.key==='ArrowDown')brake=true;
+ if(e.key==='a'||e.key==='ArrowLeft')left=true;
+ if(e.key==='d'||e.key==='ArrowRight')right=true;
+ if(e.code==='Space')brake=true;
+ if(e.key.toLowerCase()==='c')cameraMode=(cameraMode+1)%3;
+});
+window.addEventListener('keyup',e=>{
+ if(e.key==='w'||e.key==='ArrowUp')gas=false;
+ if(e.key==='s'||e.key==='ArrowDown')brake=false;
+ if(e.key==='a'||e.key==='ArrowLeft')left=false;
+ if(e.key==='d'||e.key==='ArrowRight')right=false;
+ if(e.code==='Space')brake=false;
+});
+
+window.startGame=function(){
+ document.getElementById('start').style.display='none';
+ started=true;
+ clock.start();
+};
+
+// Main game loop
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),0.04);
+
+ if(started){
+  // Acceleration
+  if(gas)speed+=28*dt;
+  else speed*=Math.pow(0.985,dt*60);
+
+  if(brake)speed-=45*dt;
+  speed=THREE.MathUtils.clamp(speed,-12,maxSpeed);
+
+  // Steering
+  const movingFactor=Math.min(Math.abs(speed)/15,1);
+  if(left)steer=THREE.MathUtils.damp(steer,-1,8,dt);
+  else if(right)steer=THREE.MathUtils.damp(steer,1,8,dt);
+  else steer=THREE.MathUtils.damp(steer,0,6,dt);
+
+  heading+=steer*speed*0.014*dt;
+
+  bike.rotation.y=heading;
+  bike.rotation.z=-steer*0.12*movingFactor;
+
+  bike.position.x+=Math.sin(heading)*speed*dt;
+  bike.position.z-=Math.cos(heading)*speed*dt;
+
+  // Wheel rotation
+  bikeWheels.forEach(w=>{
+   w.rotation.x+=speed*dt*1.8;
+  });
+
+  // Camera modes
+  let target;
+  if(cameraMode===0){
+   target=new THREE.Vector3(
+    bike.position.x+Math.sin(heading)*7,
+    bike.position.y+4,
+    bike.position.z+Math.cos(heading)*7
+   );
+  }else if(cameraMode===1){
+   target=new THREE.Vector3(
+    bike.position.x-Math.sin(heading)*5,
+    bike.position.y+2,
+    bike.position.z+Math.cos(heading)*5
+   );
+  }else{
+   target=new THREE.Vector3(
+    bike.position.x,
+    bike.position.y+15,
+    bike.position.z+1
+   );
+  }
+
+  camera.position.lerp(target,1-Math.pow(0.001,dt));
+  const look=new THREE.Vector3(
+   bike.position.x,1.3,bike.position.z
+  );
+  camera.lookAt(look);
+
+  // Traffic movement
+  traffic.forEach(car=>{
+   car.position.z+=8*dt;
+   if(car.position.z>bike.position.z+100){
+    car.position.z=bike.position.z-350;
+   }
+  });
+
+  document.getElementById('speedNum').innerText=
+   Math.round(Math.abs(speed)*2);
+ }
+
+ renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
